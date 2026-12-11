@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="sr-ME">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f7a4d" />
+  <meta name="description" content="RecycleMap CG – pronađite najbliže kontejnere i reciklažna dvorišta u Crnoj Gori." />
+  <title>RecycleMap CG</title>
+
+  <!-- Leaflet + MarkerCluster (CDN) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♻️</text></svg>" />
+</head>
+<body>
+  <!-- ===== Zaglavlje ===== -->
+  <header class="topbar">
+    <button class="icon-btn" id="menuBtn" aria-label="Meni" data-i18n-aria="menu">
+      <span class="burger"></span>
+    </button>
+    <div class="brand">
+      <span class="brand-logo">♻</span>
+      <span class="brand-name">RecycleMap <b>CG</b></span>
+    </div>
+    <button class="lang-btn" id="langBtn" aria-label="Promijeni jezik">EN</button>
+  </header>
+
+  <!-- ===== Brzi filteri ===== -->
+  <nav class="filters" id="filters" aria-label="Filteri">
+    <button class="chip active" data-type="all" data-i18n="f_all">Sve</button>
+    <button class="chip" data-type="plastic"><span class="dot plastic"></span><span data-i18n="t_plastic">Plastika</span></button>
+    <button class="chip" data-type="paper"><span class="dot paper"></span><span data-i18n="t_paper">Papir</span></button>
+    <button class="chip" data-type="glass"><span class="dot glass"></span><span data-i18n="t_glass">Staklo</span></button>
+    <button class="chip" data-type="ewaste"><span class="dot ewaste"></span><span data-i18n="t_ewaste">E-otpad</span></button>
+  </nav>
+
+  <!-- ===== Mapa ===== -->
+  <main id="map" aria-label="Mapa"></main>
+
+  <!-- Baner za biranje tačke na mapi -->
+  <div class="pick-banner hidden" id="pickBanner">
+    <span data-i18n="pick_hint">Dodirnite mapu da izaberete lokaciju</span>
+    <button class="btn small ghost-light" id="pickCancel" data-i18n="cancel">Otkaži</button>
+  </div>
+
+  <!-- Dugme "Pronađi najbliži" -->
+  <button class="fab" id="nearestBtn">
+    <span class="fab-icon">📍</span>
+    <span data-i18n="find_nearest">Pronađi najbliži</span>
+  </button>
+
+  <!-- ===== Donji panel: najbliže lokacije ===== -->
+  <section class="sheet hidden" id="nearestSheet" aria-live="polite">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h2 data-i18n="nearest_title">Najbliže lokacije</h2>
+      <button class="icon-btn small" data-close="nearestSheet" aria-label="Zatvori">✕</button>
+    </div>
+    <p class="sheet-sub" id="nearestSub"></p>
+    <ol class="nearest-list" id="nearestList"></ol>
+  </section>
+
+  <!-- ===== Bočni meni ===== -->
+  <div class="backdrop hidden" id="backdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <span class="brand-logo">♻</span>
+      <span class="brand-name">RecycleMap <b>CG</b></span>
+    </div>
+    <button class="drawer-item" id="openAdd"><span>➕</span><span data-i18n="menu_add">Dodaj lokaciju</span></button>
+    <button class="drawer-item" id="openGuide"><span>📘</span><span data-i18n="menu_guide">Vodič za reciklažu</span></button>
+
+    <div class="drawer-foot">
+      <div class="legend">
+        <h4 data-i18n="legend">Legenda</h4>
+        <div><span class="lg ok"></span><span data-i18n="st_ok">U redu</span></div>
+        <div><span class="lg full"></span><span data-i18n="st_full">Prepun</span></div>
+        <div><span class="lg damaged"></span><span data-i18n="st_damaged">Oštećen</span></div>
+        <div><span class="lg pending"></span><span data-i18n="st_pending">Čeka odobrenje</span></div>
+        <div><span class="lg yard">♻</span><span data-i18n="k_yard">Reciklažno dvorište</span></div>
+      </div>
+      <div class="sources">
+        <h4 data-i18n="sources">Izvori podataka</h4>
+        <p id="sourceStats"></p>
+        <p class="muted" id="syncInfo"></p>
+        <button class="btn small ghost" id="syncBtn" data-i18n="sync_now">Sinhronizuj OSM sada</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===== Modal: prijava problema ===== -->
+  <div class="modal hidden" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <form class="modal-card" id="reportForm">
+      <div class="modal-head">
+        <h2 id="reportTitle" data-i18n="report_title">Prijavi problem</h2>
+        <button type="button" class="icon-btn small" data-close="reportModal" aria-label="Zatvori">✕</button>
+      </div>
+      <p class="muted" id="reportLocName"></p>
+      <fieldset class="radio-list">
+        <label><input type="radio" name="rtype" value="full" checked /> <span>🗑️ <span data-i18n="r_full">Kontejner je prepun</span></span></label>
+        <label><input type="radio" name="rtype" value="damaged" /> <span>🛠️ <span data-i18n="r_damaged">Kontejner je oštećen</span></span></label>
+        <label><input type="radio" name="rtype" value="emptied" /> <span>✅ <span data-i18n="r_emptied">Ispražnjen / sve je u redu</span></span></label>
+      </fieldset>
+      <label class="field">
+        <span data-i18n="comment">Komentar (opciono)</span>
+        <textarea name="comment" rows="2" maxlength="200"></textarea>
+      </label>
+      <p class="hint" data-i18n="report_hint">Status se mijenja tek nakon više nezavisnih prijava.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close="reportModal" data-i18n="cancel">Otkaži</button>
+        <button type="submit" class="btn primary" data-i18n="send">Pošalji</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===== Modal: dodavanje lokacije ===== -->
+  <div class="modal hidden" id="addModal" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <form class="modal-card" id="addForm" novalidate>
+      <div class="modal-head">
+        <h2 id="addTitle" data-i18n="add_title">Dodaj novu lokaciju</h2>
+        <button type="button" class="icon-btn small" data-close="addModal" aria-label="Zatvori">✕</button>
+      </div>
+      <label class="field">
+        <span data-i18n="add_name">Naziv / opis mjesta</span>
+        <input name="name" required maxlength="80" data-i18n-ph="add_name_ph" placeholder="npr. Ugao ulica Njegoševa i Slobode" />
+      </label>
+      <div class="field">
+        <span data-i18n="add_kind">Vrsta punkta</span>
+        <div class="seg">
+          <label><input type="radio" name="kind" value="container" checked /><span data-i18n="k_container">Kontejner</span></label>
+          <label><input type="radio" name="kind" value="yard" /><span data-i18n="k_yard">Reciklažno dvorište</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <span data-i18n="add_types">Vrste otpada</span>
+        <div class="check-grid">
+          <label><input type="checkbox" name="types" value="plastic" /><span class="dot plastic"></span><span data-i18n="t_plastic">Plastika</span></label>
+          <label><input type="checkbox" name="types" value="paper" /><span class="dot paper"></span><span data-i18n="t_paper">Papir</span></label>
+          <label><input type="checkbox" name="types" value="glass" /><span class="dot glass"></span><span data-i18n="t_glass">Staklo</span></label>
+          <label><input type="checkbox" name="types" value="ewaste" /><span class="dot ewaste"></span><span data-i18n="t_ewaste">E-otpad</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <span data-i18n="add_coords">Koordinate</span>
+        <div class="coords-row">
+          <output id="addCoords" class="coords">—</output>
+          <button type="button" class="btn small ghost" id="pickOnMap" data-i18n="pick_map">🗺️ Izaberi na mapi</button>
+          <button type="button" class="btn small ghost" id="useMyLoc" data-i18n="use_my_loc">📍 Moja lokacija</button>
+        </div>
+      </div>
+      <p class="form-error hidden" id="addError"></p>
+      <p class="hint" data-i18n="add_hint">Nove lokacije postaju javne nakon odobrenja administratora.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close="addModal" data-i18n="cancel">Otkaži</button>
+        <button type="submit" class="btn primary" data-i18n="send">Pošalji</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===== Modal: vodič ===== -->
+  <div class="modal hidden" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <h2 id="guideTitle" data-i18n="guide_title">Vodič za razvrstavanje</h2>
+        <button type="button" class="icon-btn small" data-close="guideModal" aria-label="Zatvori">✕</button>
+      </div>
+      <div class="guide" id="guideBody"></div>
+    </div>
+  </div>
+
+  <!-- ===== Modal: administracija (otvara se preko #admin) ===== -->
+  <div class="modal hidden" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <h2 id="adminTitle" data-i18n="admin_title">Administracija</h2>
+        <button type="button" class="icon-btn small" data-close="adminModal" aria-label="Zatvori">✕</button>
+      </div>
+      <form id="adminLogin" class="admin-login">
+        <label class="field">
+          <span data-i18n="admin_pin">Admin PIN</span>
+          <input type="password" name="pin" inputmode="numeric" autocomplete="off" />
+        </label>
+        <button class="btn primary" type="submit" data-i18n="login">Prijava</button>
+      </form>
+      <div id="adminPanel" class="hidden">
+        <div class="stats" id="adminStats"></div>
+        <h3 data-i18n="admin_pending">Lokacije na čekanju</h3>
+        <ul class="admin-list" id="adminList"></ul>
+        <h3 data-i18n="admin_reports">Posljednje prijave</h3>
+        <ul class="admin-list" id="adminReports"></ul>
+        <button class="btn small ghost danger" id="resetData" data-i18n="reset_data">Vrati demo podatke</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/seed-data.js"></script>
+  <script src="js/osm-snapshot.js"></script>
+  <script src="js/osm.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
